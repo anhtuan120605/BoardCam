@@ -261,9 +261,9 @@ AR.Detector.prototype.detectMJPEGStream = function (chunk) {
   }
 };
 
-AR.Detector.prototype.detect = function (image) {
+AR.Detector.prototype.detect = function (image, radius = 2, threshold = 7) {
   CV.grayscale(image, this.grey);
-  CV.adaptiveThreshold(this.grey, this.thres, 2, 7);
+  CV.adaptiveThreshold(this.grey, this.thres, radius, threshold);
 
   this.contours = CV.findContours(this.thres, this.binary);
   //Scale Fix: https://stackoverflow.com/questions/35936397/marker-detection-on-paper-sheet-using-javascript
