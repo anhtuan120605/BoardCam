@@ -17,6 +17,11 @@ jobs:
         run: |
           curl -fL --retry 3 https://github.com/opencv/opencv/releases/download/4.10.0/opencv-4.10.0-ios-framework.zip -o "$RUNNER_TEMP/cv.zip"
           unzip -q "$RUNNER_TEMP/cv.zip"
-          test -d opencv2.framework
       - run: xcodegen generate
-      - run: xcodebuild -project BoardCam.xcodeproj -scheme BoardCam -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+      - name: Compile
+        run: |
+          set -o pipefail
+          xcodebuild -project BoardCam.xcodeproj -scheme BoardCam -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log
+      - if: failure()
+        run: |
+          grep -E "error:|Undefined symbols|referenced from:|symbol.s. not found" build.log | head -20 | while read -r line; do echo "::error::$line"; done
