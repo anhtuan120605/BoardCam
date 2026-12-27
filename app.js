@@ -32,11 +32,38 @@ function resetTracking(){
 }
 function readTags(ctx,x=0,y=0,width=1,height=1){
  const W=ctx.canvas.width,H=ctx.canvas.height
- return detector.detect(ctx.getImageData(0,0,W,H),...(ctx===detail?[6,20]:[2,7])).map(tag=>({
+ return detector.detect(ctx.getImageData(0,0,W,H),...(ctx===detail||ctx===local&&width<.1?[6,20]:[2,7])).map(tag=>({
   id:tag.id,corners:tag.corners.map(p=>({x:x+p.x/W*width,y:y+p.y/H*height}))
  }))
 }
+const eco=el('eco')
+let rendered=-Infinity,stable=false
+const patch=document.createElement('canvas')
+patch.width=patch.height=216
+const local=patch.getContext('2d',{willReadFrequently:true})
+// Recheck only the previous marker neighbourhoods while the camera is stationary.
+function nearby(){
+ const W=Math.min(v.videoWidth,v.videoHeight*16/9),H=W*9/16
+ const tags=[]
+ for(const id of [0,1]){
+  const {x,y}=lockedPoints[id]
+  for(const size of [108,216]){
+   const w=size/1280,h=size/720
+   const left=clamp(x-w/2,0,1-w),top=clamp(y-h/2,0,1-h)
+   local.drawImage(v,(v.videoWidth-W)/2+left*W,(v.videoHeight-H)/2+top*H,w*W,h*H,0,0,216,216)
+   const tag=readTags(local,left,top,w,h).find(t=>t.id===id)
+   if(tag){tags.push(tag);break}
+  }
+ }
+ return tags
+}
 function detect(now){
+ if(live&&eco.checked&&automatic&&goal!==full&&lockedPoints){
+  const close=nearby()
+  if(close.length===2){track(now,close);stable=true;return}
+ }
+ stable=false
+ if(live)frame(b)
  const hits=readTags(b)
  // Scan overlapping portions of the original stream when the overview misses a tag.
  if(live&&new Set(hits.map(t=>t.id)).size<2){
@@ -79,10 +106,20 @@ function frame(context,x=0,y=0,w=1){
 }
 function draw(now){
  requestAnimationFrame(draw)
- if(live&&(v.readyState<2||v.videoWidth<16))return
- if(now-scan>200||dirty){
- if(live)frame(b);else sample()
- if(live)searchBoard(now);detect(now);scan=now;dirty=false
+ if(document.hidden||live&&(v.readyState<2||v.videoWidth<16))return
+ if(live){
+  const period=eco.checked?50:1000/30
+  if(!dirty&&now-rendered<period-1)return
+  rendered=now
+ }
+ const preview=!live||!document.body.classList.contains('present')
+ if(now-scan>=(live&&eco.checked&&stable?500:200)||dirty){
+ if(live){
+  if(searchAt){frame(b);searchBoard(now)}
+  if(automatic)detect(now)
+  else{stable=false;goal=full;el('status').textContent='Toàn bảng · đã tắt quét thẻ'}
+ }else{sample();detect(now)}
+ scan=now;dirty=false
  }
  const target=live&&quad&&goal===full?boardView():goal
  const moving=pos.some((p,i)=>Math.abs(p-target[i])>.0001)
@@ -90,8 +127,9 @@ function draw(now){
  pos=pos.map((p,i)=>moving?p+(target[i]-p)*.17:target[i])
  const [x,y,w]=pos
  const source=live?v:board,W=live?v.videoWidth:1280,H=live?v.videoHeight:720
- if(live)frame(b);else sample()
+ if(live){if(preview)frame(b)}else sample()
  if(live&&quad){if(!projectBoard())renderCrop(x,y,w)}else if(live)frame(s,x,y,w);else s.drawImage(source,x*W,y*H,w*W,w*H,0,0,1920,1080)
+ if(!preview)return
  b.strokeStyle='#00a68b';b.lineWidth=5;b.strokeRect(x*1280,y*720,w*1280,w*720)
  if(live&&quad)drawCrop()
  if(live)seen.forEach(({time,corners},i)=>{
@@ -151,10 +189,18 @@ el('camera').onclick=async()=>{
  if(live)return
  el('camera').disabled=true
  try{
- v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},aspectRatio:{ideal:16/9}},audio:false})
+ v.srcObject=await navigator.mediaDevices.getUserMedia({video:{frameRate:{ideal:eco.checked?20:30},facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},aspectRatio:{ideal:16/9}},audio:false})
  await v.play();live=true;automatic=true;initCrop();resetTracking();el('error').textContent='';update()
  }catch(e){console.warn(e.name,e.message);stop();el('error').textContent='Không mở được camera. Hãy mở qua HTTPS và cấp quyền camera, hoặc thử Bảng mẫu.'}
  finally{el('camera').disabled=false}
+}
+eco.onchange=()=>{
+ stable=false;dirty=true
+ const track=v.srcObject?.getVideoTracks()[0]
+ if(track?.applyConstraints){
+  const constraints=track.getConstraints()
+  track.applyConstraints({...constraints,frameRate:{ideal:eco.checked?20:30}}).catch(()=>{})
+ }
 }
 function setFit(fill){
  document.body.classList.toggle('fill',fill)
