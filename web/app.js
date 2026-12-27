@@ -63,7 +63,7 @@ function track(now,hits){
   const next=[clamp((l+r-w)/2,0,1-w),clamp((t+d-w)/2,0,1-w),w]
   const near=(a,b,tol)=>a.every((v,i)=>Math.abs(v-b[i])<tol)
   if(!live||pending&&near(next,pending,.025)){
-   if(!near(next,goal,.012))goal=next
+   if(!near(next,goal,.012)||!lockedPoints){goal=next;lockedPoints=points}
   }
   pending=next
  }else if(!valid)pending=null
@@ -90,14 +90,15 @@ function draw(now){
  const [x,y,w]=pos
  const source=live?v:board,W=live?v.videoWidth:1280,H=live?v.videoHeight:720
  if(live)frame(b);else sample()
- if(live&&quad)renderCrop(x,y,w);else if(live)frame(s,x,y,w);else s.drawImage(source,x*W,y*H,w*W,w*H,0,0,1920,1080)
+ if(live&&quad){if(!projectBoard())renderCrop(x,y,w)}else if(live)frame(s,x,y,w);else s.drawImage(source,x*W,y*H,w*W,w*H,0,0,1920,1080)
  b.strokeStyle='#00a68b';b.lineWidth=5;b.strokeRect(x*1280,y*720,w*1280,w*720)
  if(live&&quad)drawCrop()
+ if(live&&quad&&warp)el('zoom').textContent='Đã nắn bảng'
  if(!live&&shown)marks.forEach(([u,h],i)=>{
  b.fillStyle='#00655f';b.beginPath();b.arc(u,h+(h>360?-60:60),22,0,7);b.fill()
  b.fillStyle='white';b.font='bold 28px Arial';b.fillText('AB'[i],u,h+(h>360?-60:60)+10)
  })
- el('zoom').textContent=(1/w).toFixed(2)+'×'
+ if(!live||!quad||!warp)el('zoom').textContent=(1/w).toFixed(2)+'×'
 }
 requestAnimationFrame(draw)
 function point(e){const r=board.getBoundingClientRect();return [(e.clientX-r.left)*1280/r.width,(e.clientY-r.top)*720/r.height]}
@@ -143,7 +144,17 @@ el('camera').onclick=async()=>{
  }catch(e){console.warn(e.name,e.message);stop();el('error').textContent='Không mở được camera. Hãy mở qua HTTPS và cấp quyền camera, hoặc thử Bảng mẫu.'}
  finally{el('camera').disabled=false}
 }
-el('fit').onclick=()=>{el('fit').textContent=document.body.classList.toggle('fill')?'Phủ kín · có thể cắt rìa':'Vừa khung'}
+function setFit(fill){
+ document.body.classList.toggle('fill',fill)
+ el('fit').textContent=fill?'Phủ kín · cắt rìa':'Vừa khung'
+ el('fit').setAttribute('aria-pressed',fill)
+ el('more').hidden=!fill
+}
+setFit(true)
+el('fit').onclick=()=>setFit(!document.body.classList.contains('fill'))
+el('extra').oninput=()=>el('amount').textContent=el('extra').value+'%'
+el('ratio').onchange=()=>{try{localStorage.setItem('boardcam-aspect',el('ratio').value)}catch{}}
+try{el('ratio').value=localStorage.getItem('boardcam-aspect')||'0'}catch{}
 el('show').onclick=()=>{
  document.body.classList.add('present')
  document.documentElement.requestFullscreen?.().catch(()=>{})
