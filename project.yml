@@ -1,0 +1,33 @@
+name: BoardCam
+options:
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  BoardCam:
+    type: application
+    platform: iOS
+    sources: [BoardCam]
+    dependencies:
+      - framework: opencv2.framework
+        embed: false
+      - sdk: libc++.tbd
+      - sdk: Accelerate.framework
+      - sdk: AVFoundation.framework
+      - sdk: CoreMedia.framework
+      - sdk: CoreVideo.framework
+      - sdk: AssetsLibrary.framework
+      - sdk: CoreImage.framework
+      - sdk: QuartzCore.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.anhtuan120605.BoardCam
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        SWIFT_OBJC_BRIDGING_HEADER: BoardCam/Detector.h
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_NSCameraUsageDescription: Camera dùng để chiếu bảng và tìm hai thẻ đánh dấu.
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationLandscapeRight UIInterfaceOrientationLandscapeLeft
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: 1
