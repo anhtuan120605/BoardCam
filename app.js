@@ -81,16 +81,18 @@ function draw(now){
  if(live&&(v.readyState<2||v.videoWidth<16))return
  if(now-scan>200||dirty){
  if(live)frame(b);else sample()
- detect(now);scan=now;dirty=false
+ if(live)searchBoard(now);detect(now);scan=now;dirty=false
  }
- const moving=pos.some((p,i)=>Math.abs(p-goal[i])>.0001)
+ const target=live&&quad&&goal===full?boardView():goal
+ const moving=pos.some((p,i)=>Math.abs(p-target[i])>.0001)
  if(!live&&!moving&&now!==scan)return
- pos=pos.map((p,i)=>moving?p+(goal[i]-p)*.17:goal[i])
+ pos=pos.map((p,i)=>moving?p+(target[i]-p)*.17:target[i])
  const [x,y,w]=pos
  const source=live?v:board,W=live?v.videoWidth:1280,H=live?v.videoHeight:720
  if(live)frame(b);else sample()
- if(live)frame(s,x,y,w);else s.drawImage(source,x*W,y*H,w*W,w*H,0,0,1920,1080)
+ if(live&&quad)renderCrop(x,y,w);else if(live)frame(s,x,y,w);else s.drawImage(source,x*W,y*H,w*W,w*H,0,0,1920,1080)
  b.strokeStyle='#00a68b';b.lineWidth=5;b.strokeRect(x*1280,y*720,w*1280,w*720)
+ if(live&&quad)drawCrop()
  if(!live&&shown)marks.forEach(([u,h],i)=>{
  b.fillStyle='#00655f';b.beginPath();b.arc(u,h+(h>360?-60:60),22,0,7);b.fill()
  b.fillStyle='white';b.font='bold 28px Arial';b.fillText('AB'[i],u,h+(h>360?-60:60)+10)
@@ -100,14 +102,27 @@ function draw(now){
 requestAnimationFrame(draw)
 function point(e){const r=board.getBoundingClientRect();return [(e.clientX-r.left)*1280/r.width,(e.clientY-r.top)*720/r.height]}
 board.onpointerdown=e=>{
+ if(live&&editing){
+ const [x,y]=point(e)
+ const dist=quad.map(([u,h])=>Math.hypot(u*1280-x,h*720-y))
+ handle=dist.indexOf(Math.min(...dist))
+ board.setPointerCapture(e.pointerId);return
+ }
  if(live||!shown)return
  const [x,y]=point(e)
  drag=marks.findIndex(([u,h])=>Math.abs(u-x)<70&&Math.abs(y-h)<95)
  if(drag>=0)board.setPointerCapture(e.pointerId)
 }
-board.onpointermove=e=>{if(drag<0)return
+board.onpointermove=e=>{
+ if(editing&&handle>=0){
+ const [x,y]=point(e),next=quad.slice()
+ next[handle]=[clamp(x/1280,0,1),clamp(y/720,0,1)]
+ if(validQuad(next))quad=next
+ return
+ }
+ if(drag<0)return
  const [x,y]=point(e);marks[drag]=[Math.round(clamp(x,44,1236)),Math.round(clamp(y,44,676))];dirty=true}
-board.onlostpointercapture=()=>drag=-1
+board.onlostpointercapture=()=>{drag=handle=-1}
 function update(){
  for(const [id,val] of Object.entries({demo:!live,camera:live,auto:automatic,wide:!automatic}))el(id).setAttribute('aria-pressed',val)
  el('guide').textContent=live?'Đặt iPhone nằm ngang. Gắn hai thẻ lên hai góc đối diện rồi chọn Trình chiếu.':guide
@@ -117,14 +132,14 @@ function update(){
 el('remove').onclick=()=>{shown=!shown;update()}
 el('auto').onclick=()=>{automatic=true;update()}
 el('wide').onclick=()=>{automatic=false;update()}
-function stop(){v.srcObject?.getTracks().forEach(t=>t.stop());v.srcObject=null;live=false;resetTracking();update()}
+function stop(){v.srcObject?.getTracks().forEach(t=>t.stop());v.srcObject=null;live=false;initCrop();resetTracking();update()}
 el('demo').onclick=()=>{stop();marks=initial();shown=automatic=true;el('error').textContent='';update()}
 el('camera').onclick=async()=>{
  if(live)return
  el('camera').disabled=true
  try{
  v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},aspectRatio:{ideal:16/9}},audio:false})
- await v.play();live=true;resetTracking();el('error').textContent='';update()
+ await v.play();live=true;initCrop();resetTracking();el('error').textContent='';update()
  }catch(e){console.warn(e.name,e.message);stop();el('error').textContent='Không mở được camera. Hãy mở qua HTTPS và cấp quyền camera, hoặc thử Bảng mẫu.'}
  finally{el('camera').disabled=false}
 }
