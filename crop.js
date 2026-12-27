@@ -50,9 +50,10 @@ function validQuad(q){
  })
 }
 let quad=null,editing=false,handle=-1,searchAt=0
-const cropKey='boardcam-corners-v3'
+let samples=[]
+const cropKey='boardcam-manual-v4'
 function initCrop(){
- quad=null;editing=false;handle=-1;searchAt=0
+ quad=null;editing=false;handle=-1;searchAt=0;samples=[]
  if(live){
   try{const saved=JSON.parse(localStorage.getItem(cropKey));if(validQuad(saved))quad=saved}catch{}
   if(!quad)searchAt=performance.now()+1200
@@ -72,11 +73,19 @@ function searchBoard(now){
  if(!searchAt||now<searchAt)return
  searchAt=0
  const result=locateBoard(b.getImageData(0,0,1280,720))
- if(result){quad=result;saveCorners()}
+ samples.push(result)
+ if(samples.length<5){searchAt=now+170;return}
+ const good=samples.filter(Boolean)
+ if(good.length>=3){
+  const middle=a=>a.sort((x,y)=>x-y)[Math.floor(a.length/2)]
+  const candidate=good[0].map((p,i)=>p.map((_,j)=>middle(good.map(q=>q[i][j]))))
+  if(validQuad(candidate)){quad=candidate;try{localStorage.removeItem(cropKey)}catch{}}
+ }
+ samples=[]
  cropUI()
- if(!result)el('cropInfo').textContent='Chưa tìm rõ viền. Chọn Chỉnh 4 góc để căn tay.'
+ if(good.length<3)el('cropInfo').textContent='Chưa tìm rõ viền. Chọn Chỉnh 4 góc để căn tay.'
 }
-document.getElementById('find').onclick=()=>{editing=false;searchAt=1;resetTracking();cropUI();dirty=true}
+document.getElementById('find').onclick=()=>{editing=false;samples=[];searchAt=1;resetTracking();cropUI();dirty=true}
 document.getElementById('adjust').onclick=()=>{
  searchAt=0
  if(editing)saveCorners()
