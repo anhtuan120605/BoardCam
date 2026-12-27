@@ -1,6 +1,7 @@
 const el=id=>document.getElementById(id),board=el('board'),screenView=el('screen'),v=document.querySelector('video')
 const b=board.getContext('2d',{willReadFrequently:true}),s=screenView.getContext('2d')
-const detector=new AR.Detector({dictionaryName:'ARUCO_4X4_1000',maxHammingDistance:0})
+AR.DICTIONARIES.BOARD={nBits:16,codeList:[0xb532,0x0f9a],tau:1}
+const detector=new AR.Detector({dictionaryName:'BOARD',maxHammingDistance:0})
 const initial=()=>[[426,168],[850,542]],full=[0,0,1],guide=el('guide').textContent
 let marks=initial(),drag=-1,shown=true,live=false,automatic=true,goal=full,pos=[...full],last=0,scan=-1000,lock,dirty=true
 const clamp=(n,a,h)=>Math.min(h,Math.max(a,n))
@@ -21,19 +22,55 @@ function sample(){
  b.fillStyle='white';[0xb532,0x0f9a][i].toString(2).padStart(16,'0').split('').forEach((bit,k)=>{if(+bit)b.fillRect(x-20+10*(k%4),y-20+10*Math.floor(k/4),10,10)})
  })
 }
+
+const tile=document.createElement('canvas')
+tile.width=960;tile.height=810
+const detail=tile.getContext('2d',{willReadFrequently:true})
+let sector=0,seen=[],pending=null
+function resetTracking(){
+ seen=[];pending=null;goal=full;last=0;sector=0
+}
+function readTags(ctx,x=0,y=0,width=1,height=1){
+ const W=ctx.canvas.width,H=ctx.canvas.height
+ return detector.detect(ctx.getImageData(0,0,W,H),...(ctx===detail?[6,20]:[2,7])).map(tag=>({
+  id:tag.id,corners:tag.corners.map(p=>({x:x+p.x/W*width,y:y+p.y/H*height}))
+ }))
+}
 function detect(now){
- const tags=detector.detect(b.getImageData(0,0,1280,720)).filter(t=>t.id===0||t.id===1)
- const valid=tags.length===2&&tags[0].id!==tags[1].id
- if(valid&&automatic){
- const points=tags.flatMap(t=>t.corners),xs=points.map(p=>p.x/1280),ys=points.map(p=>p.y/720)
- const l=Math.min(...xs),r=Math.max(...xs),t=Math.min(...ys),d=Math.max(...ys)
- const w=clamp(Math.max(r-l,d-t)*1.08,.25,1)
- const next=[clamp((l+r-w)/2,0,1-w),clamp((t+d-w)/2,0,1-w),w]
- if(next.some((x,i)=>Math.abs(x-goal[i])>.004))goal=next
- last=now
+ const hits=readTags(b)
+ // Scan overlapping portions of the original stream when the overview misses a tag.
+ if(live&&new Set(hits.map(t=>t.id)).size<2){
+  const x=sector%3*0.3125,y=sector<3?0:0.4375
+  sector=(sector+1)%6
+  const W=Math.min(v.videoWidth,v.videoHeight*16/9),H=W*9/16
+  detail.drawImage(v,(v.videoWidth-W)/2+x*W,(v.videoHeight-H)/2+y*H,W*.375,H*.5625,0,0,960,810)
+  for(const tag of readTags(detail,x,y,.375,.5625)){
+   if(!hits.some(t=>t.id===tag.id))hits.push(tag)
+  }
  }
- if(!automatic||(!valid&&now-last>=5000))goal=full
- el('status').textContent=!automatic?'Toàn bảng':valid?'Đã nhận A + B':goal!==full?'Giữ hình '+Math.ceil((5000-now+last)/1000)+' giây':'Chờ thẻ A + B'
+ track(now,hits)
+}
+function track(now,hits){
+ for(const tag of hits)seen[tag.id]={time:now,corners:tag.corners}
+ const recent=[0,1].filter(id=>seen[id]&&now-seen[id].time<=3000)
+ if(hits.length)last=now
+ const valid=recent.length===2
+ if(!automatic)goal=full
+ else if(valid&&hits.length){
+  const points=seen.flatMap(t=>t.corners),xs=points.map(p=>p.x),ys=points.map(p=>p.y)
+  const l=Math.min(...xs),r=Math.max(...xs),t=Math.min(...ys),d=Math.max(...ys)
+  const w=clamp(Math.max(r-l,d-t)*1.08,.25,1)
+  const next=[clamp((l+r-w)/2,0,1-w),clamp((t+d-w)/2,0,1-w),w]
+  const near=(a,b,tol)=>a.every((v,i)=>Math.abs(v-b[i])<tol)
+  if(!live||pending&&near(next,pending,.025)){
+   if(!near(next,goal,.012))goal=next
+  }
+  pending=next
+ }else if(!valid)pending=null
+ const delay=live?12000:5000
+ if(now-last>=delay&&(!live||!el('hold').checked))goal=full
+ const state=valid?'Đã nhận A + B':recent.length?'Chỉ thấy '+('AB'[recent[0]]):'Mất cả hai thẻ'
+ el('status').textContent=!automatic?'Toàn bảng':valid?state:goal===full?(recent.length?state:'Chờ thẻ A + B'):state+' · Giữ zoom'
 }
 function frame(context,x=0,y=0,w=1){
  const W=Math.min(v.videoWidth,v.videoHeight*16/9),H=W*9/16
@@ -41,7 +78,7 @@ function frame(context,x=0,y=0,w=1){
 }
 function draw(now){
  requestAnimationFrame(draw)
- if(live&&v.readyState<2)return
+ if(live&&(v.readyState<2||v.videoWidth<16))return
  if(now-scan>200||dirty){
  if(live)frame(b);else sample()
  detect(now);scan=now;dirty=false
@@ -74,20 +111,20 @@ board.onlostpointercapture=()=>drag=-1
 function update(){
  for(const [id,val] of Object.entries({demo:!live,camera:live,auto:automatic,wide:!automatic}))el(id).setAttribute('aria-pressed',val)
  el('guide').textContent=live?'Đặt iPhone nằm ngang. Gắn hai thẻ lên hai góc đối diện rồi chọn Trình chiếu.':guide
- el('remove').hidden=live;el('remove').textContent=shown?'Tháo hai thẻ':'Gắn lại thẻ'
+ el('hold').parentElement.hidden=!live;el('remove').hidden=live;el('remove').textContent=shown?'Tháo hai thẻ':'Gắn lại thẻ'
  dirty=true
 }
 el('remove').onclick=()=>{shown=!shown;update()}
 el('auto').onclick=()=>{automatic=true;update()}
 el('wide').onclick=()=>{automatic=false;update()}
-function stop(){v.srcObject?.getTracks().forEach(t=>t.stop());v.srcObject=null;live=false;goal=full;update()}
+function stop(){v.srcObject?.getTracks().forEach(t=>t.stop());v.srcObject=null;live=false;resetTracking();update()}
 el('demo').onclick=()=>{stop();marks=initial();shown=automatic=true;el('error').textContent='';update()}
 el('camera').onclick=async()=>{
  if(live)return
  el('camera').disabled=true
  try{
  v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},aspectRatio:{ideal:16/9}},audio:false})
- await v.play();live=true;goal=full;el('error').textContent='';update()
+ await v.play();live=true;resetTracking();el('error').textContent='';update()
  }catch(e){console.warn(e.name,e.message);stop();el('error').textContent='Không mở được camera. Hãy mở qua HTTPS và cấp quyền camera, hoặc thử Bảng mẫu.'}
  finally{el('camera').disabled=false}
 }
@@ -104,4 +141,5 @@ document.onkeydown=e=>{if(e.key==='Escape')exitView()}
 window.onpagehide=()=>{stop();exitView()}
 if(location.protocol!=='file:'&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>el('ready').textContent='Đã lưu ngoại tuyến · 16:9').catch(()=>{})
 update()
+
 
