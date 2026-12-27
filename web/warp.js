@@ -60,7 +60,7 @@ function makeWarp(){
   return true
  }
 }
-let warp,lockedPoints=null
+let warp,lockedPoints=null,boardZoom=1
 function correctedView(){
  const map=projection(quad)
  const aspect=Number(el('ratio').value)||map.aspect
@@ -68,13 +68,15 @@ function correctedView(){
  const display=fill&&document.body.classList.contains('present')?innerWidth/innerHeight:16/9
  const ratio=display/aspect
  let w=fill?Math.min(1,ratio):Math.max(1,ratio),cx=.5,cy=.5
+ const normalWidth=w
  if(automatic&&!editing&&goal!==full&&lockedPoints){
   const coords=lockedPoints.map(map.inverse)
   const xs=coords.map(p=>p[0]),ys=coords.map(p=>p[1])
   const l=Math.min(...xs),r=Math.max(...xs),t=Math.min(...ys),d=Math.max(...ys)
   cx=(l+r)/2;cy=(t+d)/2
-  w=Math.min(w,Math.max(.22,1.04*(r-l),1.04*(d-t)*ratio))
+  w=Math.min(w,Math.max(.22,1.14*(r-l),1.14*(d-t)*ratio))
  }
+ boardZoom=normalWidth/w
  if(fill)w/=Number(el('extra').value)/100
  const h=w/ratio
  const center=(c,len)=>len>=1?.5:clamp(c,len/2,1-len/2)
@@ -90,3 +92,4 @@ function projectBoard(){
  }catch(err){console.warn(err);warp=null}
  return false
 }
+

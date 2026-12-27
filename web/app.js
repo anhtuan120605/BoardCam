@@ -28,7 +28,7 @@ tile.width=960;tile.height=810
 const detail=tile.getContext('2d',{willReadFrequently:true})
 let sector=0,seen=[],pending=null
 function resetTracking(){
- seen=[];pending=null;goal=full;last=0;sector=0
+ seen=[];pending=null;lockedPoints=null;goal=full;last=0;sector=0
 }
 function readTags(ctx,x=0,y=0,width=1,height=1){
  const W=ctx.canvas.width,H=ctx.canvas.height
@@ -57,20 +57,21 @@ function track(now,hits){
  const valid=recent.length===2
  if(!automatic)goal=full
  else if(valid&&hits.length){
-  const points=seen.flatMap(t=>t.corners),xs=points.map(p=>p.x),ys=points.map(p=>p.y)
+  // Use tag centres, leaving the entire writing area between the magnets visible.
+  const points=seen.map(t=>t.corners.reduce((p,c)=>({x:p.x+c.x/4,y:p.y+c.y/4}),{x:0,y:0})),xs=points.map(p=>p.x),ys=points.map(p=>p.y)
   const l=Math.min(...xs),r=Math.max(...xs),t=Math.min(...ys),d=Math.max(...ys)
-  const w=clamp(Math.max(r-l,d-t)*1.08,.25,1)
+  const w=clamp(Math.max(r-l,d-t)*1.03,.25,1)
   const next=[clamp((l+r-w)/2,0,1-w),clamp((t+d-w)/2,0,1-w),w]
   const near=(a,b,tol)=>a.every((v,i)=>Math.abs(v-b[i])<tol)
-  if(!live||pending&&near(next,pending,.025)){
-   if(!near(next,goal,.012)||!lockedPoints){goal=next;lockedPoints=points}
+  if(!live||goal===full||hits.length===2&&hits[0].id!==hits[1].id||pending&&near(next,pending,.025)){
+   if(goal===full||!near(next,goal,.012)||!lockedPoints||points.some((p,i)=>Math.hypot(p.x-lockedPoints[i].x,p.y-lockedPoints[i].y)>.015)){goal=next;lockedPoints=points}
   }
   pending=next
  }else if(!valid)pending=null
  const delay=live?12000:5000
  if(now-last>=delay&&(!live||!el('hold').checked))goal=full
  const state=valid?'Đã nhận A + B':recent.length?'Chỉ thấy '+('AB'[recent[0]]):'Mất cả hai thẻ'
- el('status').textContent=!automatic?'Toàn bảng':valid?state:goal===full?(recent.length?state:'Chờ thẻ A + B'):state+' · Giữ zoom'
+ el('status').textContent=editing?'Đang chỉnh góc · tạm dừng zoom':!automatic?'Đã tắt zoom · '+state:valid?state:goal===full?(recent.length?state:'Chờ thẻ A + B'):state+' · Giữ zoom'
 }
 function frame(context,x=0,y=0,w=1){
  const W=Math.min(v.videoWidth,v.videoHeight*16/9),H=W*9/16
@@ -93,7 +94,14 @@ function draw(now){
  if(live&&quad){if(!projectBoard())renderCrop(x,y,w)}else if(live)frame(s,x,y,w);else s.drawImage(source,x*W,y*H,w*W,w*H,0,0,1920,1080)
  b.strokeStyle='#00a68b';b.lineWidth=5;b.strokeRect(x*1280,y*720,w*1280,w*720)
  if(live&&quad)drawCrop()
- if(live&&quad&&warp)el('zoom').textContent='Đã nắn bảng'
+ if(live)seen.forEach(({time,corners},i)=>{
+  if(now-time>3000)return
+  const u=corners[0].x*1280,h=corners[0].y*720
+  b.save();b.fillStyle=now-time<550?'#00665b':'#875300'
+  b.fillRect(u-18,h-43,36,40);b.fillStyle='white';b.font='bold 26px Arial'
+  b.fillText('AB'[i],u-9,h-13);b.restore()
+ })
+ if(live&&quad&&warp)el('zoom').textContent='Bảng · '+boardZoom.toFixed(2)+'×'
  if(!live&&shown)marks.forEach(([u,h],i)=>{
  b.fillStyle='#00655f';b.beginPath();b.arc(u,h+(h>360?-60:60),22,0,7);b.fill()
  b.fillStyle='white';b.font='bold 28px Arial';b.fillText('AB'[i],u,h+(h>360?-60:60)+10)
@@ -126,13 +134,17 @@ board.onpointermove=e=>{
 board.onlostpointercapture=()=>{drag=handle=-1}
 function update(){
  for(const [id,val] of Object.entries({demo:!live,camera:live,auto:automatic,wide:!automatic}))el(id).setAttribute('aria-pressed',val)
+ el('show').textContent=automatic?'⛶ Trình chiếu tự zoom':'⛶ Chiếu toàn bảng'
  el('guide').textContent=live?'Đặt iPhone nằm ngang. Gắn hai thẻ lên hai góc đối diện rồi chọn Trình chiếu.':guide
  el('hold').parentElement.hidden=!live;el('remove').hidden=live;el('remove').textContent=shown?'Tháo hai thẻ':'Gắn lại thẻ'
  dirty=true
 }
 el('remove').onclick=()=>{shown=!shown;update()}
-el('auto').onclick=()=>{automatic=true;update()}
-el('wide').onclick=()=>{automatic=false;update()}
+function finishCorners(){
+ if(editing){editing=false;saveCorners();cropUI()}
+}
+el('auto').onclick=()=>{finishCorners();automatic=true;update()}
+el('wide').onclick=()=>{finishCorners();automatic=false;goal=full;update()}
 function stop(){v.srcObject?.getTracks().forEach(t=>t.stop());v.srcObject=null;live=false;initCrop();resetTracking();update()}
 el('demo').onclick=()=>{stop();marks=initial();shown=automatic=true;el('error').textContent='';update()}
 el('camera').onclick=async()=>{
@@ -140,7 +152,7 @@ el('camera').onclick=async()=>{
  el('camera').disabled=true
  try{
  v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},aspectRatio:{ideal:16/9}},audio:false})
- await v.play();live=true;initCrop();resetTracking();el('error').textContent='';update()
+ await v.play();live=true;automatic=true;initCrop();resetTracking();el('error').textContent='';update()
  }catch(e){console.warn(e.name,e.message);stop();el('error').textContent='Không mở được camera. Hãy mở qua HTTPS và cấp quyền camera, hoặc thử Bảng mẫu.'}
  finally{el('camera').disabled=false}
 }
@@ -156,6 +168,7 @@ el('extra').oninput=()=>el('amount').textContent=el('extra').value+'%'
 el('ratio').onchange=()=>{try{localStorage.setItem('boardcam-aspect',el('ratio').value)}catch{}}
 try{el('ratio').value=localStorage.getItem('boardcam-aspect')||'0'}catch{}
 el('show').onclick=()=>{
+ finishCorners()
  document.body.classList.add('present')
  document.documentElement.requestFullscreen?.().catch(()=>{})
  navigator.wakeLock?.request('screen').then(l=>lock=l).catch(()=>{})
