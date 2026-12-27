@@ -219,8 +219,39 @@ el('show').onclick=()=>{
  document.documentElement.requestFullscreen?.().catch(()=>{})
  navigator.wakeLock?.request('screen').then(l=>lock=l).catch(()=>{})
 }
-function exitView(){document.body.classList.remove('present');lock?.release();if(document.fullscreenElement)document.exitFullscreen()}
-screenView.onclick=exitView
+function exitView(){cancelHold();document.body.classList.remove('present');lock?.release();if(document.fullscreenElement)document.exitFullscreen()}
+const out=el('out'),hint=el('holdHint')
+let press=null
+function cancelHold(){
+ if(press)cancelAnimationFrame(press.animation)
+ press=null
+ hint.hidden=true
+}
+function progressHold(){
+ if(!press)return
+ const elapsed=performance.now()-press.start
+ if(elapsed>=1000){exitView();return}
+ if(elapsed>=150){
+  hint.hidden=false
+  hint.style.setProperty('--progress',elapsed/10+'%')
+ }
+ press.animation=requestAnimationFrame(progressHold)
+}
+out.onpointerdown=e=>{
+ if(!document.body.classList.contains('present'))return
+ if(press||!e.isPrimary||e.button!==0){cancelHold();return}
+ e.preventDefault()
+ out.setPointerCapture(e.pointerId)
+ press={id:e.pointerId,x:e.clientX,y:e.clientY,start:performance.now()}
+ progressHold()
+}
+out.onpointermove=e=>{
+ if(press&&press.id===e.pointerId&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>18)cancelHold()
+}
+out.onpointerup=out.onpointercancel=out.onlostpointercapture=cancelHold
+out.oncontextmenu=e=>{if(document.body.classList.contains('present'))e.preventDefault()}
+window.addEventListener('blur',cancelHold)
+document.addEventListener('visibilitychange',cancelHold)
 document.onfullscreenchange=()=>{if(!document.fullscreenElement)exitView()}
 document.onkeydown=e=>{if(e.key==='Escape')exitView()}
 window.onpagehide=()=>{stop();exitView()}
